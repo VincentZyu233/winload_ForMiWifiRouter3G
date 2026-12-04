@@ -24,7 +24,7 @@ jobs:
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          MSG="$COMMIT_MSG"
+          MSG="$(printf '%s' "$COMMIT_MSG" | head -n 1)"
           echo "commit_message=$MSG" >> "$GITHUB_OUTPUT"
 
           VERSION="v$(grep '^version' rust/Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')"
