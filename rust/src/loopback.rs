@@ -28,11 +28,11 @@ impl LoopbackCounters {
     }
 
     pub fn get_recv(&self) -> u64 {
-        self.bytes_recv.load(Ordering::Relaxed)
+        self.bytes_recv.load(Ordering::Relaxed) as u64
     }
 
     pub fn get_sent(&self) -> u64 {
-        self.bytes_sent.load(Ordering::Relaxed)
+        self.bytes_sent.load(Ordering::Relaxed) as u64
     }
 }
 
