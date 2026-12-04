@@ -5,7 +5,7 @@
 //!
 //! 此模块仅在 Windows 平台编译。非 Windows 平台下提供空实现。
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Npcap 下载地址 (仅 Windows)
@@ -15,15 +15,15 @@ pub const NPCAP_URL: &str = "https://npcap.com/#download";
 /// 回环流量计数器 (线程安全，可在采集线程和主线程之间共享)
 #[derive(Clone)]
 pub struct LoopbackCounters {
-    pub bytes_recv: Arc<AtomicU64>,
-    pub bytes_sent: Arc<AtomicU64>,
+    pub bytes_recv: Arc<AtomicUsize>,
+    pub bytes_sent: Arc<AtomicUsize>,
 }
 
 impl LoopbackCounters {
     pub fn new() -> Self {
         Self {
-            bytes_recv: Arc::new(AtomicU64::new(0)),
-            bytes_sent: Arc::new(AtomicU64::new(0)),
+            bytes_recv: Arc::new(AtomicUsize::new(0)),
+            bytes_sent: Arc::new(AtomicUsize::new(0)),
         }
     }
 
