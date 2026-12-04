@@ -1,9 +1,11 @@
+// 📈 Calculates rolling traffic rates, totals, and adaptive graph scale values.
 //! 流量统计引擎
 //! 维护滑动窗口，计算 Cur / Avg / Min / Max / Ttl 五项指标。
 
 use std::collections::VecDeque;
 
 use crate::collector::Snapshot;
+use crate::config::{requested_sample_capacity, MAX_SAMPLE_CAPACITY};
 
 /// 某一方向（收/发）的统计结果
 #[derive(Clone, Debug)]
@@ -49,9 +51,9 @@ pub struct StatisticsEngine {
     /// 发方向速率历史
     pub outgoing_history: VecDeque<f64>,
 
-    /// 收方向平滑峰值 (smart-max 用)
+    /// 收方向平滑峰值 (smart 模式用)
     pub incoming_smooth_peak: f64,
-    /// 发方向平滑峰值 (smart-max 用)
+    /// 发方向平滑峰值 (smart 模式用)
     pub outgoing_smooth_peak: f64,
     /// 收方向平滑峰值是否在上升 (↑ spike / ↓ decay)
     pub incoming_smooth_peak_rising: bool,
@@ -62,10 +64,14 @@ pub struct StatisticsEngine {
 }
 
 impl StatisticsEngine {
-    pub fn new(refresh_interval_ms: u64, average_window_sec: u64, smart_max_half_life: Option<f64>) -> Self {
+    pub fn new(
+        refresh_interval_ms: u64,
+        average_window_sec: u64,
+        smart_max_half_life: Option<f64>,
+    ) -> Self {
         let second_window = (1000u64 / refresh_interval_ms).max(1) as usize;
-        let max_samples =
-            ((1000u64 / refresh_interval_ms) * average_window_sec).max(600) as usize;
+        let max_samples = requested_sample_capacity(refresh_interval_ms, average_window_sec)
+            .min(MAX_SAMPLE_CAPACITY) as usize;
 
         let decay_factor = match smart_max_half_life {
             Some(half_life) if half_life > 0.0 => {
@@ -181,7 +187,7 @@ impl StatisticsEngine {
 
 // ─── 格式化工具函数 ───────────────────────────────────────
 
-use crate::Unit;
+use crate::config::Unit;
 
 /// 根据单位选择格式化速率
 pub fn format_speed_unit(bytes_per_sec: f64, unit: Unit) -> String {
@@ -223,5 +229,16 @@ pub fn format_bytes(total_bytes: u64) -> String {
         format!("{:.2} kByte", b / 1024.0)
     } else {
         format!("{:.2} Byte", b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_capacity_stays_bounded_for_direct_callers() {
+        let engine = StatisticsEngine::new(1, u64::MAX, None);
+        assert_eq!(engine.max_samples, MAX_SAMPLE_CAPACITY as usize);
     }
 }

@@ -1,10 +1,11 @@
+// 🪟 Captures and counts Windows loopback traffic through Npcap when enabled.
 //! Windows 本地回环流量捕获模块
 //!
 //! 通过 Npcap (pcap crate) 捕获 \Device\NPF_Loopback 上的数据包。
 //!
 //! 此模块仅在 Windows 平台编译。非 Windows 平台下提供空实现。
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// Npcap 下载地址 (仅 Windows)
@@ -14,24 +15,55 @@ pub const NPCAP_URL: &str = "https://npcap.com/#download";
 /// 回环流量计数器 (线程安全，可在采集线程和主线程之间共享)
 #[derive(Clone)]
 pub struct LoopbackCounters {
-    pub bytes_recv: Arc<AtomicU32>,
-    pub bytes_sent: Arc<AtomicU32>,
+    pub bytes_recv: Arc<AtomicU64>,
+    pub bytes_sent: Arc<AtomicU64>,
 }
 
 impl LoopbackCounters {
     pub fn new() -> Self {
         Self {
-            bytes_recv: Arc::new(AtomicU32::new(0)),
-            bytes_sent: Arc::new(AtomicU32::new(0)),
+            bytes_recv: Arc::new(AtomicU64::new(0)),
+            bytes_sent: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn get_recv(&self) -> u64 {
-        self.bytes_recv.load(Ordering::Relaxed) as u64
+        self.bytes_recv.load(Ordering::Relaxed)
     }
 
     pub fn get_sent(&self) -> u64 {
-        self.bytes_sent.load(Ordering::Relaxed) as u64
+        self.bytes_sent.load(Ordering::Relaxed)
+    }
+}
+
+/// Owns the Npcap capture thread and releases it when the application exits.
+pub struct LoopbackCapture {
+    stop: Arc<AtomicBool>,
+    #[cfg(target_os = "windows")]
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl LoopbackCapture {
+    #[cfg(target_os = "windows")]
+    fn new(stop: Arc<AtomicBool>, worker: std::thread::JoinHandle<()>) -> Self {
+        Self {
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Drop for LoopbackCapture {
+    fn drop(&mut self) {
+        self.stop();
+        #[cfg(target_os = "windows")]
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -51,6 +83,7 @@ pub enum LoopbackMode {
 #[cfg(target_os = "windows")]
 pub mod platform {
     use super::*;
+    #[cfg(feature = "npcap")]
     use std::thread;
 
     /// Check if wpcap.dll (Npcap) is available on this system.
@@ -78,7 +111,7 @@ pub mod platform {
     /// 返回 Ok(info_msg) 成功时，后台线程会持续累加计数器。
     /// 返回 Err(msg) 如果 Npcap 不可用或打开设备失败。
     #[cfg(feature = "npcap")]
-    pub fn start_npcap(counters: LoopbackCounters) -> Result<String, String> {
+    pub fn start_npcap(counters: LoopbackCounters) -> Result<(String, LoopbackCapture), String> {
         // Pre-flight: verify wpcap.dll is loadable before calling any pcap functions.
         // The binary uses /DELAYLOAD:wpcap.dll, so pcap functions are not resolved
         // until first call. If the DLL is missing, that first call would crash.
@@ -138,21 +171,27 @@ pub mod platform {
         let dev_name = loopback_dev.name.clone();
         let info_msg = format!("[npcap] Found loopback device: {dev_name}");
 
-        // 在后台线程中持续捕获
-        thread::Builder::new()
+        // 在后台线程中持续捕获，并在应用退出时停止并回收线程。
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let worker = thread::Builder::new()
             .name("npcap-loopback".to_string())
             .spawn(move || {
-                if let Err(e) = npcap_capture_loop(&dev_name, &counters) {
+                if let Err(e) = npcap_capture_loop(&dev_name, &counters, &thread_stop) {
                     eprintln!("[npcap] Capture error: {e}");
                 }
             })
             .map_err(|e| format!("Failed to spawn npcap thread: {e}"))?;
 
-        Ok(info_msg)
+        Ok((info_msg, LoopbackCapture::new(stop, worker)))
     }
 
     #[cfg(feature = "npcap")]
-    fn npcap_capture_loop(device_name: &str, counters: &LoopbackCounters) -> Result<(), String> {
+    fn npcap_capture_loop(
+        device_name: &str,
+        counters: &LoopbackCounters,
+        stop: &AtomicBool,
+    ) -> Result<(), String> {
         let mut cap = pcap::Capture::from_device(device_name)
             .map_err(|e| format!("Cannot open device: {e}"))?
             .promisc(false)
@@ -161,7 +200,7 @@ pub mod platform {
             .open()
             .map_err(|e| format!("Cannot start capture: {e}"))?;
 
-        loop {
+        while !stop.load(Ordering::Relaxed) {
             match cap.next_packet() {
                 Ok(packet) => {
                     // Npcap loopback 使用 DLT_NULL 格式:
@@ -174,7 +213,7 @@ pub mod platform {
 
                     // 获取 IP 包长度 (跳过 4 字节的 DLT_NULL 头)
                     let ip_payload = &data[4..];
-                    let pkt_len = ip_payload.len() as u32;
+                    let pkt_len = ip_payload.len() as u64;
 
                     if ip_payload.is_empty() {
                         continue;
@@ -196,10 +235,11 @@ pub mod platform {
                 }
             }
         }
+        Ok(())
     }
 
     #[cfg(not(feature = "npcap"))]
-    pub fn start_npcap(_counters: LoopbackCounters) -> Result<String, String> {
+    pub fn start_npcap(_counters: LoopbackCounters) -> Result<(String, LoopbackCapture), String> {
         Err(format!(
             "winload was compiled without Npcap support (feature 'npcap' disabled).\n\
              Recompile with: cargo build --features npcap\n\n\
@@ -217,7 +257,7 @@ pub mod platform {
 pub mod platform {
     use super::*;
 
-    pub fn start_npcap(_counters: LoopbackCounters) -> Result<String, String> {
+    pub fn start_npcap(_counters: LoopbackCounters) -> Result<(String, LoopbackCapture), String> {
         Err("--npcap is only supported on Windows. \
              On Linux/macOS, loopback traffic is natively available."
             .to_string())

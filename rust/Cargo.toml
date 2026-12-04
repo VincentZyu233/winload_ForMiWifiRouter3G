@@ -1,8 +1,9 @@
 [package]
 name = "winload"
-version = "0.1.8-rc.1"
+version = "0.2.3"
 edition = "2021"
-description = "Network Load Monitor — nload-like TUI tool for Windows/Linux/macOS"
+build = "_build_info.rs"
+description = "📊 Winload: A real-time terminal network traffic monitor inspired by nload. Dual implementations in 🦀Rust and 🐍Python, with cross-platform support for Windows, Linux, macOS and Android Termux. 🖥️ "
 license = "MIT"
 readme = "../readme.md"
 
@@ -15,12 +16,13 @@ ratatui = "0.29"
 crossterm = { version = "0.28", features = ["libc"] }
 sysinfo = "0.32"
 clap = { version = "4", features = ["derive"] }
+unicode-width = "0.2"
+
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 pcap = { version = "2", optional = true }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [features]
 default = ["npcap"]
