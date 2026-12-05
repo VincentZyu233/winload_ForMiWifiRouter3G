@@ -6,6 +6,10 @@
 
 > 想了解更多路由器信息（外观、闲鱼商品页等）？请看[这个讨论](https://github.com/fastfetch-cli/fastfetch/discussions/2271)。
 
+| 路由器正面实拍 | 背面铭牌信息 | 闲鱼商品页 |
+|:-:|:-:|:-:|
+| ![路由器正面](docs/r3g-front.jpg) | ![路由器背面](docs/r3g-back.jpg) | ![闲鱼商品页](docs/r3g-xianyu.jpg) |
+
 | TUI 图表 | F3 调试信息 |
 |:-:|:-:|
 | ![TUI 图表](docs/winload在小米路由器R3G的字符画图表.preview.png) | ![F3 调试](docs/winload在小米路由器R3G的F3信息.preview.png) |

@@ -6,6 +6,10 @@
 
 > Want to know more about this router (appearance, where to buy, etc.)? See [this discussion](https://github.com/fastfetch-cli/fastfetch/discussions/2271).
 
+| Router Front | Router Back Label | Xianyu Listing |
+|:-:|:-:|:-:|
+| ![Router Front](docs/r3g-front.jpg) | ![Router Back](docs/r3g-back.jpg) | ![Xianyu Listing](docs/r3g-xianyu.jpg) |
+
 | TUI Graph | F3 Debug Info |
 |:-:|:-:|
 | ![TUI Graph](docs/winload在小米路由器R3G的字符画图表.preview.png) | ![F3 Debug](docs/winload在小米路由器R3G的F3信息.preview.png) |
